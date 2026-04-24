@@ -725,6 +725,70 @@ func showRoute(dsts []*api.Destination, showAge, showBest, showLabel, showMUP, s
 	}
 }
 
+// emitJSONParallel writes the same top-level JSON object as the serial path
+// ({"prefix":destination, ...}) but builds it from N worker goroutines. Each
+// worker emits comma-separated "key":value pairs for its chunk into a local
+// buffer; the main goroutine wraps them in braces and inserts commas between
+// chunks. Byte-compatible with the serial path modulo map key order.
+func emitJSONParallel(rib []*api.Destination, workers int) error {
+	if workers <= 0 {
+		workers = runtime.NumCPU()
+	}
+	if workers > len(rib) {
+		workers = len(rib)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	bufs := make([]bytes.Buffer, workers)
+	chunk := (len(rib) + workers - 1) / workers
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		start := w * chunk
+		end := start + chunk
+		if end > len(rib) {
+			end = len(rib)
+		}
+		if start >= end {
+			continue
+		}
+		wg.Add(1)
+		go func(w, start, end int) {
+			defer wg.Done()
+			b := &bufs[w]
+			for i, dst := range rib[start:end] {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				key, _ := json.Marshal(dst.Prefix)
+				b.Write(key)
+				b.WriteByte(':')
+				val, _ := json.Marshal(apiutil.NewDestination(dst))
+				b.Write(val)
+			}
+		}(w, start, end)
+	}
+	wg.Wait()
+
+	out := bufio.NewWriterSize(os.Stdout, 1<<20)
+	out.WriteByte('{')
+	first := true
+	for i := range bufs {
+		if bufs[i].Len() == 0 {
+			continue
+		}
+		if !first {
+			out.WriteByte(',')
+		}
+		out.Write(bufs[i].Bytes())
+		first = false
+	}
+	out.WriteByte('}')
+	out.WriteByte('\n')
+	return out.Flush()
+}
+
 // showRouteParallel renders dsts using N worker goroutines. Uses fixed-width
 // columns (no dynamic widening) because updateColumnWidth is not thread-safe
 // and synchronizing it across workers would defeat the purpose.
@@ -1136,6 +1200,9 @@ func showNeighborRib(r string, name string, args []string) error {
 	}
 
 	if globalOpts.Json {
+		if subOpts.Parallel != 0 {
+			return emitJSONParallel(rib, subOpts.Parallel)
+		}
 		d := make(map[string]*apiutil.Destination)
 		for _, dst := range rib {
 			d[dst.Prefix] = apiutil.NewDestination(dst)
