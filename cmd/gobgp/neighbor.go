@@ -984,13 +984,16 @@ func showNeighborRib(r string, name string, args []string) error {
 	}
 
 	stream, err := client.ListPath(ctx, &api.ListPathRequest{
-		TableType:      t,
-		Family:         family,
-		Name:           name,
-		Prefixes:       filter,
-		SortType:       api.ListPathRequest_SORT_TYPE_PREFIX,
-		EnableFiltered: enableFiltered,
-		BatchSize:      subOpts.BatchSize,
+		TableType:             t,
+		Family:                family,
+		Name:                  name,
+		Prefixes:              filter,
+		SortType:              api.ListPathRequest_SORT_TYPE_PREFIX,
+		EnableFiltered:        enableFiltered,
+		BatchSize:             subOpts.BatchSize,
+		EnableOnlyBinary:      subOpts.Binary,
+		EnableNlriBinary:      subOpts.Binary,
+		EnableAttributeBinary: subOpts.Binary,
 	})
 	if err != nil {
 		return err
@@ -1598,6 +1601,7 @@ func newNeighborCmd() *cobra.Command {
 	}
 
 	neighborCmd.PersistentFlags().StringVarP(&subOpts.AddressFamily, "address-family", "a", "", "address family")
+	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Reason, "reason", "", "", "specifying communication field on Cease NOTIFICATION message with Administrative Shutdown subcode")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Transport, "transport", "t", "", "specifying a transport protocol")
 	return neighborCmd
