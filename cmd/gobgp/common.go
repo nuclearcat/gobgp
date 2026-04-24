@@ -101,6 +101,7 @@ var subOpts struct {
 	Binary        bool   `long:"binary" description:"request NLRI and path attributes in BGP wire format (skips server-side proto encode)"`
 	Unsorted      bool   `long:"unsorted" description:"skip client-side sort of the RIB output"`
 	Bench         bool   `long:"bench" description:"print timing breakdown (ttfb, in-recv, in-proc, post-stream) to stderr"`
+	Stream        bool   `long:"stream" description:"render rows as they arrive (implies --unsorted; uses fixed-width columns)"`
 }
 
 var neighborsOpts struct {

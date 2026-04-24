@@ -1001,7 +1001,17 @@ func showNeighborRib(r string, name string, args []string) error {
 		return err
 	}
 
+	streamRender := subOpts.Stream && !globalOpts.Json && validationTarget == "" && !enableFiltered
+	var streamFormat string
+	var streamHeaders []any
+	if streamRender {
+		streamFormat, streamHeaders = showRouteFormat(showAge, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
+		fmt.Printf(streamFormat, streamHeaders...)
+	}
+	now := time.Now()
+
 	rib := make([]*api.Destination, 0)
+	var dests int
 	var t1, t2 time.Time
 	var recvDur, procDur time.Duration
 	for {
@@ -1018,18 +1028,43 @@ func showNeighborRib(r string, name string, args []string) error {
 		if t1.IsZero() {
 			t1 = tRecvEnd
 		}
-		rib = append(rib, r.Destination)
+		if streamRender {
+			for idx, p := range r.Destination.Paths {
+				fmt.Printf(streamFormat, makeShowRouteArgs(p, idx, now, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier, false)...)
+			}
+			dests++
+		} else {
+			rib = append(rib, r.Destination)
+		}
 		procDur += time.Since(tRecvEnd)
+	}
+	if !streamRender {
+		dests = len(rib)
 	}
 	if subOpts.Bench {
 		defer func() {
 			t3 := time.Now()
 			fmt.Fprintf(os.Stderr,
 				"dests=%d ttfb=%s in-recv=%s in-proc=%s post-stream=%s total=%s\n",
-				len(rib),
+				dests,
 				t1.Sub(t0), recvDur, procDur, t3.Sub(t2), t3.Sub(t0),
 			)
 		}()
+	}
+	if streamRender {
+		if dests == 0 {
+			switch r {
+			case cmdLocal, cmdAdjIn, cmdAccepted, cmdRejected, cmdAdjOut:
+				l, err := getNeighbors(name, false)
+				if err != nil {
+					return err
+				}
+				if l[0].State.SessionState != api.PeerState_SESSION_STATE_ESTABLISHED {
+					return fmt.Errorf("neighbor %v's BGP session is not established", name)
+				}
+			}
+		}
+		return nil
 	}
 
 	switch r {
@@ -1628,6 +1663,7 @@ func newNeighborCmd() *cobra.Command {
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Bench, "bench", "", false, "print timing breakdown to stderr")
+	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Stream, "stream", "", false, "render rows as they arrive (implies --unsorted; fixed-width columns may misalign)")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Reason, "reason", "", "", "specifying communication field on Cease NOTIFICATION message with Administrative Shutdown subcode")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Transport, "transport", "t", "", "specifying a transport protocol")
 	return neighborCmd

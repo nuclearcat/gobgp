@@ -3477,6 +3477,7 @@ func newGlobalCmd() *cobra.Command {
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Bench, "bench", "", false, "print timing breakdown to stderr")
+	ribCmd.PersistentFlags().BoolVarP(&subOpts.Stream, "stream", "", false, "render rows as they arrive (implies --unsorted; fixed-width columns may misalign)")
 
 	for _, v := range []string{cmdAdd, cmdDel} {
 		cmd := &cobra.Command{
