@@ -1,0 +1,87 @@
+name: build-artifacts
+
+# Manual build of gobgp + gobgpd binaries, uploaded as Actions artifacts.
+# Does not create a GitHub Release — use tag-triggered release.yml for that.
+#
+# Trigger: Actions tab → "build-artifacts" → "Run workflow".
+# Artifacts are retained per the repo's default (typically 90 days) and
+# available to repo collaborators through the run's summary page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref (branch, tag, or SHA) to build'
+        required: false
+        default: ''
+      goos:
+        description: 'Comma-separated GOOS list (linux,darwin,windows)'
+        required: false
+        default: 'linux'
+      goarch:
+        description: 'Comma-separated GOARCH list (amd64,arm64,386,arm)'
+        required: false
+        default: 'amd64,arm64'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          goos = [s.strip() for s in os.environ["GOOS_IN"].split(",") if s.strip()]
+          goarch = [s.strip() for s in os.environ["GOARCH_IN"].split(",") if s.strip()]
+          combos = [{"goos": o, "goarch": a} for o in goos for a in goarch]
+          print("matrix=" + json.dumps({"include": combos}))
+          PY
+        env:
+          GOOS_IN: ${{ inputs.goos }}
+          GOARCH_IN: ${{ inputs.goarch }}
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Build gobgp + gobgpd
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -eux
+          ext=""
+          if [ "${GOOS}" = "windows" ]; then ext=".exe"; fi
+          out="dist/${GOOS}-${GOARCH}"
+          mkdir -p "${out}"
+          go build -trimpath -tags netgo -ldflags="-s -w" \
+              -o "${out}/gobgp${ext}"  ./cmd/gobgp
+          go build -trimpath -tags netgo -ldflags="-s -w" \
+              -o "${out}/gobgpd${ext}" ./cmd/gobgpd
+          cp LICENSE README.md "${out}/"
+          ls -la "${out}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gobgp-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/${{ matrix.goos }}-${{ matrix.goarch }}/
+          if-no-files-found: error
+          retention-days: 30
