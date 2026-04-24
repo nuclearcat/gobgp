@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -983,6 +984,7 @@ func showNeighborRib(r string, name string, args []string) error {
 		t = api.TableType_TABLE_TYPE_VRF
 	}
 
+	t0 := time.Now()
 	stream, err := client.ListPath(ctx, &api.ListPathRequest{
 		TableType:             t,
 		Family:                family,
@@ -1000,14 +1002,34 @@ func showNeighborRib(r string, name string, args []string) error {
 	}
 
 	rib := make([]*api.Destination, 0)
+	var t1, t2 time.Time
+	var recvDur, procDur time.Duration
 	for {
+		tRecvStart := time.Now()
 		r, err := stream.Recv()
+		tRecvEnd := time.Now()
+		recvDur += tRecvEnd.Sub(tRecvStart)
 		if err == io.EOF {
+			t2 = tRecvEnd
 			break
 		} else if err != nil {
 			return err
 		}
+		if t1.IsZero() {
+			t1 = tRecvEnd
+		}
 		rib = append(rib, r.Destination)
+		procDur += time.Since(tRecvEnd)
+	}
+	if subOpts.Bench {
+		defer func() {
+			t3 := time.Now()
+			fmt.Fprintf(os.Stderr,
+				"dests=%d ttfb=%s in-recv=%s in-proc=%s post-stream=%s total=%s\n",
+				len(rib),
+				t1.Sub(t0), recvDur, procDur, t3.Sub(t2), t3.Sub(t0),
+			)
+		}()
 	}
 
 	switch r {
@@ -1605,6 +1627,7 @@ func newNeighborCmd() *cobra.Command {
 	neighborCmd.PersistentFlags().StringVarP(&subOpts.AddressFamily, "address-family", "a", "", "address family")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
+	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Bench, "bench", "", false, "print timing breakdown to stderr")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Reason, "reason", "", "", "specifying communication field on Cease NOTIFICATION message with Administrative Shutdown subcode")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Transport, "transport", "t", "", "specifying a transport protocol")
 	return neighborCmd
