@@ -588,7 +588,7 @@ func getPathAttributeString(nlri bgp.NLRI, attrs []bgp.PathAttributeInterface) s
 	return fmt.Sprint(s)
 }
 
-func makeShowRouteArgs(p *api.Path, idx int, now time.Time, showAge, showBest, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode) []any {
+func makeShowRouteArgs(p *api.Path, idx int, now time.Time, showAge, showBest, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode, updateWidths bool) []any {
 	nlri, _ := apiutil.GetNativeNlri(p)
 
 	// Path Symbols (e.g. "*>")
@@ -662,24 +662,19 @@ func makeShowRouteArgs(p *api.Path, idx int, now time.Time, showAge, showBest, s
 		}
 	}
 
-	updateColumnWidth(nlri.String(), nexthop, aspathstr, label, teid, qfi, endpoint)
+	if updateWidths {
+		updateColumnWidth(nlri.String(), nexthop, aspathstr, label, teid, qfi, endpoint)
+	}
 
 	return args
 }
 
-func showRoute(dsts []*api.Destination, showAge, showBest, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode) {
-	pathStrs := make([][]any, 0, len(dsts))
-	now := time.Now()
-	for _, dst := range dsts {
-		for idx, p := range dst.Paths {
-			pathStrs = append(pathStrs, makeShowRouteArgs(p, idx, now, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier))
-		}
-	}
-
+// showRouteFormat builds the header + format string from the current
+// column widths and the selected columns. Pure function — no I/O.
+func showRouteFormat(showAge, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode) (string, []any) {
 	headers := make([]any, 0)
-	var format string
 	headers = append(headers, "") // Symbols
-	format = fmt.Sprintf("%%-3s")
+	format := "%-3s"
 	if showIdentifier != bgp.BGP_ADD_PATH_NONE {
 		headers = append(headers, "ID")
 		format += "%-3s "
@@ -702,13 +697,24 @@ func showRoute(dsts []*api.Destination, showAge, showBest, showLabel, showMUP, s
 	}
 	headers = append(headers, "Attrs")
 	format += "%-s"
-
 	if showSendMaxFiltered {
 		headers = append(headers, "Filtered")
 		format += "%-s"
 	}
 	format += "\n"
+	return format, headers
+}
 
+func showRoute(dsts []*api.Destination, showAge, showBest, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode) {
+	pathStrs := make([][]any, 0, len(dsts))
+	now := time.Now()
+	for _, dst := range dsts {
+		for idx, p := range dst.Paths {
+			pathStrs = append(pathStrs, makeShowRouteArgs(p, idx, now, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier, true))
+		}
+	}
+
+	format, headers := showRouteFormat(showAge, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
 	fmt.Printf(format, headers...)
 	for _, pathStr := range pathStrs {
 		fmt.Printf(format, pathStr...)
