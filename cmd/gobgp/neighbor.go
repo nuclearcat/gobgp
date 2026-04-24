@@ -1056,8 +1056,10 @@ func showNeighborRib(r string, name string, args []string) error {
 	} else {
 		// show RIB
 		var dsts []*api.Destination
-		switch rf {
-		case bgp.RF_IPv4_UC, bgp.RF_IPv6_UC:
+		switch {
+		case subOpts.Unsorted:
+			dsts = append(dsts, rib...)
+		case rf == bgp.RF_IPv4_UC || rf == bgp.RF_IPv6_UC:
 			type d struct {
 				prefix net.IP
 				dst    *api.Destination
@@ -1602,6 +1604,7 @@ func newNeighborCmd() *cobra.Command {
 
 	neighborCmd.PersistentFlags().StringVarP(&subOpts.AddressFamily, "address-family", "a", "", "address family")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
+	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Reason, "reason", "", "", "specifying communication field on Cease NOTIFICATION message with Administrative Shutdown subcode")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Transport, "transport", "t", "", "specifying a transport protocol")
 	return neighborCmd

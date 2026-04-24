@@ -3475,6 +3475,7 @@ func newGlobalCmd() *cobra.Command {
 	ribCmd.PersistentFlags().StringVarP(&subOpts.AddressFamily, "address-family", "a", "", "address family")
 	ribCmd.PersistentFlags().Uint64VarP(&subOpts.BatchSize, "batch-size", "b", 0, "Size of the temporary buffer in the server memory. Zero is unlimited (default)")
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Binary, "binary", "", false, "request NLRI and path attributes in BGP wire format (skips server-side proto encode)")
+	ribCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 
 	for _, v := range []string{cmdAdd, cmdDel} {
 		cmd := &cobra.Command{

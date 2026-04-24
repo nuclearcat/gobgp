@@ -99,6 +99,7 @@ var subOpts struct {
 	AddressFamily string `short:"a" long:"address-family" description:"specifying an address family"`
 	BatchSize     uint64 `short:"b" long:"batch-size" description:"Size of the temporary buffer in the server memory. Zero is unlimited (default)"`
 	Binary        bool   `long:"binary" description:"request NLRI and path attributes in BGP wire format (skips server-side proto encode)"`
+	Unsorted      bool   `long:"unsorted" description:"skip client-side sort of the RIB output"`
 }
 
 var neighborsOpts struct {
