@@ -3478,6 +3478,7 @@ func newGlobalCmd() *cobra.Command {
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Bench, "bench", "", false, "print timing breakdown to stderr")
 	ribCmd.PersistentFlags().BoolVarP(&subOpts.Stream, "stream", "", false, "render rows as they arrive (implies --unsorted; fixed-width columns may misalign)")
+	ribCmd.PersistentFlags().IntVarP(&subOpts.Parallel, "parallel", "", 0, "parallel render workers (0=off, -1=NumCPU). Uses fixed-width columns")
 
 	for _, v := range []string{cmdAdd, cmdDel} {
 		cmd := &cobra.Command{

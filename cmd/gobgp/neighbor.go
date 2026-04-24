@@ -16,6 +16,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -23,9 +24,11 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -722,6 +725,58 @@ func showRoute(dsts []*api.Destination, showAge, showBest, showLabel, showMUP, s
 	}
 }
 
+// showRouteParallel renders dsts using N worker goroutines. Uses fixed-width
+// columns (no dynamic widening) because updateColumnWidth is not thread-safe
+// and synchronizing it across workers would defeat the purpose.
+func showRouteParallel(dsts []*api.Destination, workers int, showAge, showBest, showLabel, showMUP, showSendMaxFiltered bool, showIdentifier bgp.BGPAddPathMode) {
+	if workers <= 0 {
+		workers = runtime.NumCPU()
+	}
+	if workers > len(dsts) {
+		workers = len(dsts)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	format, headers := showRouteFormat(showAge, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
+	fmt.Printf(format, headers...)
+
+	bufs := make([]bytes.Buffer, workers)
+	chunk := (len(dsts) + workers - 1) / workers
+	var wg sync.WaitGroup
+	now := time.Now()
+	for w := 0; w < workers; w++ {
+		start := w * chunk
+		end := start + chunk
+		if end > len(dsts) {
+			end = len(dsts)
+		}
+		if start >= end {
+			continue
+		}
+		wg.Add(1)
+		go func(w, start, end int) {
+			defer wg.Done()
+			bw := bufio.NewWriterSize(&bufs[w], 1<<16)
+			for _, d := range dsts[start:end] {
+				for idx, p := range d.Paths {
+					args := makeShowRouteArgs(p, idx, now, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier, false)
+					fmt.Fprintf(bw, format, args...)
+				}
+			}
+			bw.Flush()
+		}(w, start, end)
+	}
+	wg.Wait()
+
+	out := bufio.NewWriterSize(os.Stdout, 1<<20)
+	for i := range bufs {
+		out.Write(bufs[i].Bytes())
+	}
+	out.Flush()
+}
+
 func checkOriginAsWasNotShown(p *api.Path, asPath []bgp.AsPathParamInterface, shownAs map[uint32]struct{}) bool {
 	// the path was generated in internal
 	if len(asPath) == 0 {
@@ -1158,7 +1213,11 @@ func showNeighborRib(r string, name string, args []string) error {
 			}
 		}
 		if len(dsts) > 0 {
-			showRoute(dsts, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
+			if subOpts.Parallel != 0 {
+				showRouteParallel(dsts, subOpts.Parallel, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
+			} else {
+				showRoute(dsts, showAge, showBest, showLabel, showMUP, showSendMaxFiltered, showIdentifier)
+			}
 		} else {
 			fmt.Println("Network not in table")
 		}
@@ -1664,6 +1723,7 @@ func newNeighborCmd() *cobra.Command {
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Unsorted, "unsorted", "", false, "skip client-side sort of the RIB output")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Bench, "bench", "", false, "print timing breakdown to stderr")
 	neighborCmd.PersistentFlags().BoolVarP(&subOpts.Stream, "stream", "", false, "render rows as they arrive (implies --unsorted; fixed-width columns may misalign)")
+	neighborCmd.PersistentFlags().IntVarP(&subOpts.Parallel, "parallel", "", 0, "parallel render workers (0=off, -1=NumCPU). Uses fixed-width columns")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Reason, "reason", "", "", "specifying communication field on Cease NOTIFICATION message with Administrative Shutdown subcode")
 	neighborCmd.PersistentFlags().StringVarP(&neighborsOpts.Transport, "transport", "t", "", "specifying a transport protocol")
 	return neighborCmd
